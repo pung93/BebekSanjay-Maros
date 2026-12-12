@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Closing Kasir - Bebek Sanjay</title>
+<style>
+:root{--bg:#fff8ef;--cd:#fff;--tx:#2a1d12;--mu:#7a6a5a;--ac:#d9480f;--bd:#efe0cf;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1410;--cd:#261c15;--tx:#f6ece1;--mu:#b5a493;--ac:#ff8a4c;--bd:#3a2c21;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif}
+.w{max-width:640px;margin:0 auto;padding:14px}h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:16px 0 6px}
+.c{background:var(--cd);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
+label{font-size:13px;color:var(--mu);display:block;margin:8px 0 3px}
+input,select{width:100%;padding:11px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:16px}
+.r{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed var(--bd);font-size:14px}
+.b{width:100%;padding:13px;border:0;border-radius:12px;background:var(--ac);color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px}
+.b2{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+.g2{display:grid;grid-template-columns:2fr 1fr;gap:6px}.nt{font-size:13px;color:var(--mu)}a{color:var(--ac)}
+.x{border:0;background:none;color:var(--ac);cursor:pointer}
+#lap{display:none}#lap table{border-collapse:collapse;width:100%;font-size:12px}#lap td,#lap th{border:1px solid #666;padding:3px 6px}#lap th{background:#1f4e3d;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{body>*{display:none!important}#lap{display:block!important;color:#000;background:#fff;font:13px system-ui;padding:10px}#lap .r{border-color:#999}.ttd{display:flex;justify-content:space-around;margin-top:50px;text-align:center}}
+</style></head><body>
+<div class="w">
+<h1>Closing Kasir</h1><a href="./#kasir">← Kembali ke kasir</a>
+<div id="gate" class="c" hidden style="margin-top:10px">Anda belum masuk. Buka halaman kasir dan masuk dulu, lalu kembali ke sini.</div>
+<div id="main" hidden>
+ <div style="display:flex;gap:6px;margin:10px 0"><button class="b" id="tabN" style="margin:0">Closing baru</button><button class="b b2" id="tabR" style="margin:0">Riwayat</button></div>
+ <div id="vN">
+  <div class="c"><label for="kasir">Nama kasir</label><input id="kasir" placeholder="Nama kasir">
+   <label for="modal">Modal awal kasir (Rp)</label><input id="modal" type="number" inputmode="numeric" value="0">
+   <label for="aktual">Uang tunai aktual hasil hitung (opsional)</label><input id="aktual" type="number" inputmode="numeric"></div>
+  <div class="c"><b>PO / Belanja</b> <span class="nt">(PO bebek, ayam, dll otomatis masuk Tambahan Pusat dan Belanja)</span><div id="pgl"></div>
+   <label for="pi">Barang</label><select id="pi"></select>
+   <input id="pk" placeholder="Keterangan belanja lain (kalau bukan barang di atas)" style="margin-top:6px">
+   <div class="g2" style="margin-top:6px"><input id="pj" type="number" step="any" inputmode="decimal" placeholder="Jumlah"><input id="pn" type="number" inputmode="numeric" placeholder="Harga total (Rp)"></div>
+   <button class="b b2" id="pAdd">+ Tambah PO / belanja</button></div>
+  <div class="c"><b>Stok</b> <span class="nt">(Stok awal otomatis dari sisa closing terakhir. Tambahan Pusat otomatis dari PO di atas)</span><div id="stk"></div></div>
+  <div id="rekapN"></div>
+  <button class="b" id="kunci">Kunci dan simpan closing</button><p class="nt" id="msg"></p>
+ </div>
+ <div id="vR" hidden><div id="hist"></div></div>
+ <div id="vD" hidden><div id="detail"></div>
+  <button class="b" id="pBT">Cetak ke printer thermal 58mm</button>
+  <button class="b b2" id="pPDF">Cetak laporan / simpan PDF</button>
+  <button class="b b2" id="pr">Sambungkan printer</button><p class="nt" id="prSt">Printer belum tersambung</p>
+  <button class="b b2" id="bk">← Kembali ke riwayat</button></div>
+</div></div>
+<div id="lap"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getFirestore,collection,addDoc,getDocs,query,where,orderBy,limit,writeBatch,doc,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+const app=initializeApp({apiKey:"AIzaSyDNizYAPj4Y5fw9bSo3VaOiOYK-aVW0NiM",authDomain:"bebeksanjay-maros.firebaseapp.com",projectId:"bebeksanjay-maros",storageBucket:"bebeksanjay-maros.firebasestorage.app",messagingSenderId:"1028545431764",appId:"1:1028545431764:web:ddbb18c101c22ddd21d341"});
+const db=getFirestore(app),auth=getAuth(app);
+const $=i=>document.getElementById(i),rp=n=>"Rp"+(n||0).toLocaleString("id-ID"),
+esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),
+fmt=t=>new Date(t).toLocaleString("id-ID",{dateStyle:"short",timeStyle:"short"}),
+tun=k=>k==="Cash"?"Tunai":k;
+let open=[],png=[],hist=[],shown=null;
+/* ===== RESEP: nama menu -> komponen [nama, jumlah]. Ubah di sini kalau ada revisi ===== */
+const KOMP=["Bebek Besar","Bebek Hemat","Bebek Utuh","Ayam Negri","Kepala","Tahu","Tempe","Nasi","Es Teh","Es Jeruk","Air Es","Sambal Merah","Sambal Kemangi","Bumbu Hitam","Cah Kangkung","Cah Toge"];
+const STOK=["Bebek Besar","Bebek Hemat","Bebek Utuh","Ayam Negri","Kepala","Tahu","Tempe","Bumbu Hitam"];
+const R={
+"Bebek Besar":[["Bebek Besar",1]],"Bebek Besar & Nasi":[["Bebek Besar",1],["Nasi",1]],
+"Bebek Hemat":[["Bebek Hemat",1]],"Bebek Hemat & Nasi":[["Bebek Hemat",1],["Nasi",1]],
+"Kepala Bebek":[["Kepala",1]],
+"Bebek Hemat Kemangi":[["Bebek Hemat",1],["Sambal Kemangi",1]],"Bebek Hemat Kemangi & Nasi":[["Bebek Hemat",1],["Sambal Kemangi",1],["Nasi",1]],
+"Bebek Besar Kemangi":[["Bebek Besar",1],["Sambal Kemangi",1]],"Bebek Besar Kemangi & Nasi":[["Bebek Besar",1],["Sambal Kemangi",1],["Nasi",1]],
+"Ayam Negri":[["Ayam Negri",1]],"Ayam Negri & Nasi":[["Ayam Negri",1],["Nasi",1]],
+"Ayam Negri Kemangi":[["Ayam Negri",1],["Sambal Kemangi",1]],"Ayam Negri Kemangi & Nasi":[["Ayam Negri",1],["Sambal Kemangi",1],["Nasi",1]],
+"Paket Palekko Bebek":[["Palekko Bebek",1],["Nasi",1],["Es Teh",1]],"Paket Palekko Ayam":[["Palekko Ayam",1],["Nasi",1],["Es Teh",1]],
+"Palekko Bebek tanpa Nasi":[["Palekko Bebek",1]],"Palekko Ayam tanpa Nasi":[["Palekko Ayam",1]],
+"Paket Mukbang":[["Bebek Besar",2],["Nasi",3]],
+"Nasi":[["Nasi",1]],"Tahu":[["Tahu",1]],"Tempe":[["Tempe",1]],"Bumbu Hitam":[["Bumbu Hitam",1]],
+"Es Jeruk":[["Es Jeruk",1]],"Es Teh":[["Es Teh",1]],"Air Es":[["Air Es",1]]};
+function komp(items){const k={};items.forEach(i=>{(R[i.nm]||[[i.nm,1]]).forEach(([n,q])=>{k[n]=(k[n]||0)+q*i.qty})});return k}
+const sinOf=()=>{const s={};STOK.forEach((n,i)=>{const a=$("sa"+i);s[n]={awal:a?(+a.value||0):0,tambah:png.filter(p=>p.item===n).reduce((x,p)=>x+p.jml,0)}});return s};
+function renderStk(prev){
+ $("stk").innerHTML=STOK.map((n,i)=>{const a=prev&&prev[n]?prev[n].sisa:"";return `<div class="r"><span>${esc(n)}</span><span style="display:flex;gap:4px"><input id="sa${i}" type="number" step="any" inputmode="decimal" placeholder="Stok awal" value="${a}" style="width:92px;padding:6px"></span></div>`}).join("");
+ STOK.forEach((n,i)=>{$("sa"+i).oninput=calc});
+}
+const nf=n=>(n===undefined||n===null||n==="")?"":String(n).replace(".",",");
+function pdfHTML(c,kasir,tgl){
+ const d=new Date(tgl),hari=d.toLocaleDateString("id-ID",{weekday:"long"}),tg=d.toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"});
+ const rows=KOMP.concat(Object.keys(c.komp).filter(n=>!KOMP.includes(n)));
+ const m=c.metode,td=(m.EDC||0)+(m.Transfer||0),omset=(m.Cash||0)+(m.QRIS||0)+td,onl=(m.GrabFood||0)+(m.GoFood||0);
+ const tb=rows.map(n=>{const s=c.stok&&c.stok[n];return `<tr><td>${esc(n)}</td><td>${s&&s.tambah?nf(s.tambah):""}</td><td>${s&&s.awal?nf(s.awal):""}</td><td>${s?nf(s.total):""}</td><td>${nf(c.komp[n]||"")}</td><td>${s?nf(s.sisa):""}</td></tr>`}).join("");
+ const ok=c.onlineKomp||{GrabFood:{},GoFood:{}};
+ const tg2=rows.map(n=>`<tr><td>${esc(n)}</td><td>${nf(ok.GrabFood[n]||"")}</td><td>${nf(ok.GoFood[n]||"")}</td></tr>`).join("");
+ return `<h2 style="text-align:center;margin:0 0 6px">LAPORAN HARIAN</h2>
+<table><tr><td>Tanggal</td><td>${tg}</td><td>Cabang</td><td>Maros</td></tr><tr><td>Hari</td><td>${hari}</td><td>Kasir</td><td>${esc(kasir||"-")}</td></tr></table><br>
+<table><tr><th>Menu</th><th>Tambahan Pusat</th><th>Stok Awal</th><th>Total</th><th>Terjual</th><th>Sisa</th></tr>${tb}</table><br>
+<table><tr><td>Pembayaran Tunai</td><td align="right">${rp(m.Cash||0)}</td><td></td></tr>
+<tr><td>Pembayaran QRIS</td><td align="right">${rp(m.QRIS||0)}</td><td></td></tr>
+<tr><td>GrabFood</td><td align="right">${rp(m.GrabFood||0)}</td><td></td></tr>
+<tr><td>GoFood</td><td align="right">${rp(m.GoFood||0)}</td><td></td></tr>
+<tr><td>Transfer / Debit Card</td><td align="right">${rp(td)}</td><td></td></tr>
+<tr><td><b>Total Omset</b></td><td align="right"><b>${rp(omset)}</b></td><td align="right"><b>${rp(omset+onl)}</b></td></tr>
+<tr><td>Belanja / Pengeluaran</td><td align="right">${rp(c.totalPengeluaran)}</td><td></td></tr>
+<tr><td><b>Sisa Tunai</b></td><td align="right"><b>${rp(c.sisaTunai)}</b></td><td></td></tr></table><br>
+${c.pengeluaran.length?`<table><tr><th>PO / Belanja</th><th>Harga</th></tr>${c.pengeluaran.map(p=>`<tr><td>${esc(p.ket)}</td><td align="right">${rp(p.nom)}</td></tr>`).join("")}<tr><td><b>Total Belanja</b></td><td align="right"><b>${rp(c.totalPengeluaran)}</b></td></tr></table><br>`:""}<table><tr><th>Menu</th><th>Grab</th><th>GoFood</th></tr>${tg2}<tr><td><b>Total Pendapatan</b></td><td align="right"><b>${rp(m.GrabFood||0)}</b></td><td align="right"><b>${rp(m.GoFood||0)}</b></td></tr></table>
+<div class="ttd"><div>Kasir<br><br><br>(____________)</div><div>Penanggung jawab<br><br><br>(____________)</div></div>`;
+}
+
+
+function hitung(orders,modal,aktual,peng,sin){
+ const m={},it={};let pem=0;
+ orders.forEach(o=>{const k=o.metode||"Lain";m[k]=(m[k]||0)+o.total;pem+=o.total;o.items.forEach(i=>{it[i.nm]=(it[i.nm]||0)+i.qty})});
+ const items=Object.entries(it).map(([nm,qty])=>({nm,qty})).sort((a,b)=>b.qty-a.qty);
+ const tp=peng.reduce((a,p)=>a+p.nom,0),sisa=modal+(m.Cash||0)-tp;
+ const ts=orders.map(o=>o.paidAt&&o.paidAt.seconds).filter(Boolean);
+ const c={metode:m,items,pemasukan:pem,pengeluaran:peng,totalPengeluaran:tp,modal,sisaTunai:sisa,aktual,selisih:aktual==null?null:aktual-sisa,trx:orders.length,totalItem:items.reduce((a,i)=>a+i.qty,0),mulai:ts.length?Math.min(...ts)*1000:Date.now(),selesai:Date.now()};
+ c.komp=komp(orders.flatMap(o=>o.items));
+ c.onlineKomp={GrabFood:komp(orders.filter(o=>o.metode==="GrabFood").flatMap(o=>o.items)),GoFood:komp(orders.filter(o=>o.metode==="GoFood").flatMap(o=>o.items))};
+ c.stok={};STOK.forEach(n=>{const x=(sin&&sin[n])||{awal:0,tambah:0},t=c.komp[n]||0;c.stok[n]={awal:x.awal,tambah:x.tambah,total:x.awal+x.tambah,terjual:t,sisa:x.awal+x.tambah-t}});
+ return c;
+}
+const lapHTML=(c,kasir,waktu)=>`<h2 style="margin:0">BEBEK SANJAY MAROS</h2><div class="nt">Laporan Closing Kasir</div>
+<div class="r"><span>Kasir</span><b>${esc(kasir||"-")}</b></div>
+<div class="r"><span>Closing</span><span>${esc(waktu)}</span></div>
+<div class="r"><span>Periode</span><span>${fmt(c.mulai)} s/d ${fmt(c.selesai)}</span></div>
+<div class="r"><span>Jumlah transaksi</span><span>${c.trx}</span></div>
+<h2>Rekap keuangan</h2>
+<div class="r"><span>Modal awal</span><span>${rp(c.modal)}</span></div>
+${Object.keys(c.metode).map(k=>`<div class="r"><span>${esc(tun(k))}</span><span>${rp(c.metode[k])}</span></div>`).join("")}
+<div class="r"><b>Total pemasukan</b><b>${rp(c.pemasukan)}</b></div>
+<div class="r"><span>Total PO/pengeluaran</span><span>${rp(c.totalPengeluaran)}</span></div>
+${c.pengeluaran.map(p=>`<div class="r nt"><span>- ${esc(p.ket)}</span><span>${rp(p.nom)}</span></div>`).join("")}
+<div class="r"><b>Sisa tunai</b><b>${rp(c.sisaTunai)}</b></div>
+${c.aktual!=null?`<div class="r"><span>Tunai aktual</span><span>${rp(c.aktual)}</span></div><div class="r"><span>Selisih</span><b>${rp(c.selisih)}</b></div>`:""}
+<h2>Item terjual</h2>
+${c.items.map(i=>`<div class="r"><span>${esc(i.nm)}</span><b>${i.qty}</b></div>`).join("")}
+<div class="r"><b>Total item</b><b>${c.totalItem}</b></div>`;
+
+function calc(){
+ const modal=+$("modal").value||0,ak=$("aktual").value===""?null:+$("aktual").value;
+ const c=hitung(open,modal,ak,png,sinOf());
+ $("pgl").innerHTML=png.map((p,i)=>`<div class="r"><span>${esc(p.ket)}</span><span>${rp(p.nom)} <button class="x" data-x="${i}">hapus</button></span></div>`).join("");
+ $("rekapN").innerHTML=`<div class="c">${lapHTML(c,$("kasir").value,"(belum dikunci)")}</div>`;
+ return c;
+}
+async function load(){
+ const s=await getDocs(query(collection(db,"orders"),where("status","==","selesai")));
+ open=s.docs.map(d=>({id:d.id,...d.data()})).filter(o=>!o.closingId);
+ try{const l=await getDocs(query(collection(db,"closings"),orderBy("createdAt","desc"),limit(1)));renderStk(l.docs[0]&&l.docs[0].data().stok)}catch(e){renderStk(null)}
+ calc();
+}
+async function loadHist(){
+ const s=await getDocs(query(collection(db,"closings"),orderBy("createdAt","desc"),limit(60)));
+ hist=s.docs.map(d=>({id:d.id,...d.data()}));
+ $("hist").innerHTML=hist.length?hist.map((h,i)=>`<div class="c"><b>${esc(h.tanggal)}</b> · ${esc(h.kasir)}<div class="r"><span>Pemasukan</span><span>${rp(h.pemasukan)}</span></div><button class="b b2" data-h="${i}">Buka / cetak ulang</button></div>`).join(""):'<p class="nt">Belum ada riwayat closing.</p>';
+}
+const tab=t=>{$("vN").hidden=t!=="N";$("vR").hidden=t!=="R";$("vD").hidden=t!=="D"};
+$("tabN").onclick=()=>{tab("N");load()};
+$("tabR").onclick=async()=>{tab("R");await loadHist()};
+$("bk").onclick=()=>tab("R");
+["kasir","modal","aktual"].forEach(i=>$(i).oninput=calc);
+$("pi").innerHTML='<option value="">Belanja lain</option>'+STOK.map(n=>`<option value="${n}">${n}</option>`).join("");
+$("pAdd").onclick=()=>{
+ const it=$("pi").value,j=+$("pj").value||0,n=+$("pn").value||0,k=it||$("pk").value.trim();
+ if(!k||!n)return;
+ png.push(it?{ket:it+" x"+nf(j),nom:n,item:it,jml:j}:{ket:k+(j?" x"+nf(j):""),nom:n,jml:j});
+ ["pk","pj","pn"].forEach(i=>$(i).value="");calc();
+};
+document.addEventListener("click",e=>{
+ let b=e.target.closest("[data-x]");if(b){png.splice(+b.dataset.x,1);calc();return}
+ b=e.target.closest("[data-h]");if(b){shown=hist[+b.dataset.h];$("detail").innerHTML=`<div class="c">${lapHTML(shown,shown.kasir,fmt(shown.createdAt.seconds*1000))}</div>`;tab("D")}
+});
+$("kunci").onclick=async()=>{
+ const k=$("kasir").value.trim();
+ if(!k){$("msg").textContent="Isi nama kasir dulu.";return}
+ if(!open.length){$("msg").textContent="Belum ada transaksi selesai untuk ditutup.";return}
+ if(!confirm("Kunci closing? Setelah dikunci tidak bisa diubah. Transaksi berikutnya masuk periode baru."))return;
+ try{
+  const c=calc();
+  const ref=await addDoc(collection(db,"closings"),{...c,kasir:k,tanggal:new Date().toISOString().slice(0,10),createdAt:serverTimestamp()});
+  for(let i=0;i<open.length;i+=400){const b=writeBatch(db);open.slice(i,i+400).forEach(o=>b.update(doc(db,"orders",o.id),{closingId:ref.id}));await b.commit()}
+  open=[];png=[];$("msg").textContent="Closing tersimpan. Buka Riwayat untuk mencetak.";calc();
+ }catch(e){$("msg").textContent="Gagal menyimpan: "+(e.message||e)}
+};
+$("pPDF").onclick=()=>{
+ const w=shown.createdAt.seconds*1000;
+ $("lap").innerHTML=shown.komp?pdfHTML(shown,shown.kasir,w):lapHTML(shown,shown.kasir,fmt(w))+'<div class="ttd"><div>Kasir<br><br><br>(____________)</div><div>Penanggung jawab<br><br><br>(____________)</div></div>';
+ setTimeout(()=>window.print(),100);
+};
+
+/* Printer thermal Bluetooth */
+let pch=null,pdev=null;
+const SV=["000018f0-0000-1000-8000-00805f9b34fb","0000ff00-0000-1000-8000-00805f9b34fb","49535343-fe7d-4ae5-8fa9-9fafd205e455","e7810a71-73ae-499d-8c15-faa9aef0c3f2","0000ffe0-0000-1000-8000-00805f9b34fb","0000fff0-0000-1000-8000-00805f9b34fb","0000ae30-0000-1000-8000-00805f9b34fb"];
+const stat=t=>{$("prSt").textContent=t};
+const A=s=>String(s).replace(/[^\x20-\x7E\n]/g,"?");
+async function getCh(){
+ if(pch&&pdev.gatt.connected)return pch;
+ const s=await pdev.gatt.connect();
+ for(const sv of await s.getPrimaryServices())for(const c of await sv.getCharacteristics())
+  if(c.properties.write||c.properties.writeWithoutResponse){pch=c;return c}
+ throw new Error("Tidak menemukan jalur cetak");
+}
+async function kirim(b){
+ const c=await getCh();
+ for(let i=0;i<b.length;i+=100){const k=b.slice(i,i+100);
+  if(c.properties.writeWithoutResponse)await c.writeValueWithoutResponse(k);else await c.writeValue(k);
+  await new Promise(r=>setTimeout(r,40))}
+}
+$("pr").onclick=async()=>{
+ if(!navigator.bluetooth){stat("Pakai Chrome di Android untuk Bluetooth.");return}
+ try{const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SV});
+  pdev=d;pch=null;d.addEventListener("gattserverdisconnected",()=>{pch=null;stat("Printer terputus")});
+  await getCh();stat("Printer tersambung: "+(d.name||"printer"))}
+ catch(e){stat("Gagal menyambung: "+(e.message||e))}
+};
+async function cetakClosing(h){
+ const E=new TextEncoder(),out=[],L="-".repeat(32)+"\n";
+ const t=s=>out.push(...E.encode(A(s))),raw=a=>out.push(...a),rpa=n=>"Rp"+(n||0).toLocaleString("id-ID");
+ const row=(a,b)=>{a=A(a);b=A(b);const mx=Math.max(1,31-b.length);a=a.slice(0,mx);t(a+" ".repeat(Math.max(1,32-a.length-b.length))+b+"\n")};
+ raw([0x1b,0x40,0x1b,0x61,1,0x1b,0x45,1]);t("BEBEK SANJAY MAROS\nCLOSING KASIR\n");raw([0x1b,0x45,0,0x1b,0x61,0]);
+ t("Kasir: "+h.kasir+"\nClosing: "+fmt(h.createdAt.seconds*1000)+"\n"+L);
+ row("Modal awal",rpa(h.modal));
+ Object.keys(h.metode).forEach(k=>row(tun(k),rpa(h.metode[k])));
+ row("TOTAL MASUK",rpa(h.pemasukan));row("Pengeluaran",rpa(h.totalPengeluaran));
+ h.pengeluaran.forEach(p=>row(" -"+p.ket,rpa(p.nom)));
+ row("SISA TUNAI",rpa(h.sisaTunai));
+ if(h.aktual!=null){row("Tunai aktual",rpa(h.aktual));row("Selisih",rpa(h.selisih))}
+ t(L+"ITEM TERJUAL\n");h.items.forEach(i=>row(i.nm,String(i.qty)));row("Total item",String(h.totalItem));
+ t(L+"\nKasir        Penanggung jawab\n\n\n(______)      (__________)\n\n\n\n");
+ await kirim(Uint8Array.from(out));
+}
+$("pBT").onclick=async()=>{
+ if(!pdev){stat("Sambungkan printer dulu.");return}
+ try{await cetakClosing(shown);stat("Terkirim ke printer")}catch(e){stat("Cetak gagal: "+(e.message||e))}
+};
+
+onAuthStateChanged(auth,async u=>{
+ if(!u){$("gate").hidden=false;$("main").hidden=true;return}
+ $("gate").hidden=true;$("main").hidden=false;tab("N");
+ try{await load()}catch(e){$("msg").textContent="Gagal memuat transaksi: "+(e.message||e)}
+});
+</script></body></html>
