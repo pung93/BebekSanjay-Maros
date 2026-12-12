@@ -62,13 +62,14 @@ input,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--b
  <div id="login" class="card"><label for="em">Email kasir</label><input id="em" type="email" autocomplete="username">
   <label for="pw">Kata sandi</label><input id="pw" type="password" autocomplete="current-password"><div style="height:12px"></div>
   <button class="btn" id="masuk" style="justify-content:center">Masuk</button><p class="nt" id="lerr" style="color:#e03131"></p></div>
- <div id="app" hidden><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button id="btnPr" style="padding:10px 14px;border-radius:10px;border:1px solid var(--ac);background:var(--a2);color:var(--ac);font-weight:700;cursor:pointer">🖨️ Sambungkan printer</button><span class="nt" id="prSt" style="margin:0">Printer belum tersambung</span></div><p class="nt" id="stat"></p><div id="list"></div></div>
+ <div id="app" hidden><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button id="btnPr" style="padding:10px 14px;border-radius:10px;border:1px solid var(--ac);background:var(--a2);color:var(--ac);font-weight:700;cursor:pointer">🖨️ Sambungkan printer</button><button id="btnMan" style="padding:10px 14px;border-radius:10px;border:1px solid var(--ac);background:var(--a2);color:var(--ac);font-weight:700;cursor:pointer">+ Pesanan manual</button><a href="closing.html" style="padding:10px 14px;border-radius:10px;border:1px solid var(--ac);color:var(--ac);font-weight:700;text-decoration:none">Closing kasir</a><span class="nt" id="prSt" style="margin:0">Printer belum tersambung</span></div><p class="nt" id="stat"></p><div id="list"></div></div>
 </div></div>
+<div class="ov" id="ovMan"><div class="sh"><h3>Pesanan manual</h3><label for="manNama">Nama (opsional)</label><input id="manNama" maxlength="40"><label for="manSal">Saluran</label><select id="manSal"><option>Langsung</option><option>GrabFood</option><option>GoFood</option></select><div id="manList"></div><div class="r"><b id="manTot">Total Rp0</b></div><div class="pay" id="manPay"></div><button class="gh" id="manX">Batal</button></div></div>
 <div id="tiket"></div>
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getFirestore,collection,addDoc,serverTimestamp,query,where,onSnapshot,doc,updateDoc} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,collection,addDoc,serverTimestamp,query,where,onSnapshot,doc,updateDoc,runTransaction} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
 const app=initializeApp({apiKey:"AIzaSyDNizYAPj4Y5fw9bSo3VaOiOYK-aVW0NiM",authDomain:"bebeksanjay-maros.firebaseapp.com",projectId:"bebeksanjay-maros",storageBucket:"bebeksanjay-maros.firebasestorage.app",messagingSenderId:"1028545431764",appId:"1:1028545431764:web:ddbb18c101c22ddd21d341"});
@@ -161,8 +162,37 @@ function kasirInit(){
  });
  $("list").addEventListener("click",async e=>{
   const p=e.target.closest("[data-o]"),b=e.target.closest("[data-b]");
-  if(p){const o=window._o[p.dataset.o];await updateDoc(doc(db,"orders",o.id),{status:"selesai",metode:p.dataset.m,paidAt:serverTimestamp()});await cetakAuto(o,p.dataset.m)}
+  if(p){const o=window._o[p.dataset.o];await updateDoc(doc(db,"orders",o.id),{status:"selesai",metode:p.dataset.m,paidAt:serverTimestamp(),noTrx:await nomor()});await cetakAuto(o,p.dataset.m)}
   else if(b&&confirm("Batalkan pesanan ini?"))await updateDoc(doc(db,"orders",b.dataset.b),{status:"batal"});
+ });
+ async function nomor(){
+  const d=new Date(),k=String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");
+  const r=doc(db,"counters",k);
+  const n=await runTransaction(db,async tx=>{const s=await tx.get(r);const v=(s.exists()?s.data().n:0)+1;tx.set(r,{n:v});return v});
+  return "BS-"+k+"-"+String(n).padStart(3,"0");
+ }
+ const MQ={},mAll=[];CATS.forEach(c=>c[1].forEach(i=>mAll.push({id:i[0],nm:i[1],pr:i[2]})));
+ const mDraw=()=>{
+  $("manList").innerHTML=mAll.map(i=>`<div class="r"><span>${esc(i.nm)}<br><small>${rp(i.pr)}</small></span><span class="q" style="display:inline-flex;gap:8px;align-items:center"><button data-m="${i.id}" data-d="-1">−</button><b>${MQ[i.id]||0}</b><button data-m="${i.id}" data-d="1">+</button></span></div>`).join("");
+  $("manTot").textContent="Total "+rp(mAll.reduce((a,i)=>a+(MQ[i.id]||0)*i.pr,0));
+  const s=$("manSal").value;
+  $("manPay").innerHTML=(s==="Langsung"?["Cash","QRIS","EDC","Transfer"]:[s]).map(m=>`<button data-pm="${m}">Simpan · ${m}</button>`).join("");
+ };
+ async function simpanMan(m){
+  const items=mAll.filter(i=>MQ[i.id]).map(i=>({id:i.id,nm:i.nm,pr:i.pr,qty:MQ[i.id],opt:"",note:""}));
+  if(!items.length){alert("Pilih menu dulu.");return}
+  const sal=$("manSal").value,total=items.reduce((a,i)=>a+i.qty*i.pr,0),nm=$("manNama").value.trim()||(sal==="Langsung"?"Kasir":sal);
+  const o={nama:nm,meja:sal==="Langsung"?"KASIR":sal.toUpperCase(),saluran:sal,items,total,status:"selesai",metode:m,noTrx:await nomor(),createdAt:serverTimestamp(),paidAt:serverTimestamp()};
+  await addDoc(collection(db,"orders"),o);
+  $("ovMan").className="ov";$("manNama").value="";
+  await cetakAuto(o,m);
+ }
+ $("btnMan").onclick=()=>{Object.keys(MQ).forEach(k=>delete MQ[k]);mDraw();$("ovMan").className="ov on"};
+ $("manX").onclick=()=>$("ovMan").className="ov";
+ $("manSal").onchange=mDraw;
+ $("ovMan").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-m]");if(b){MQ[b.dataset.m]=Math.max(0,(MQ[b.dataset.m]||0)+ +b.dataset.d);mDraw();return}
+  const p=e.target.closest("[data-pm]");if(p){p.disabled=true;try{await simpanMan(p.dataset.pm)}catch(er){alert("Gagal menyimpan: "+(er.message||er))}p.disabled=false}
  });
  let pch=null,pdev=null;
  const SV=["000018f0-0000-1000-8000-00805f9b34fb","0000ff00-0000-1000-8000-00805f9b34fb","49535343-fe7d-4ae5-8fa9-9fafd205e455","e7810a71-73ae-499d-8c15-faa9aef0c3f2","0000ffe0-0000-1000-8000-00805f9b34fb","0000fff0-0000-1000-8000-00805f9b34fb","0000ae30-0000-1000-8000-00805f9b34fb"];
